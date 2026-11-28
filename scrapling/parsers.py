@@ -7,7 +7,7 @@ Each parser handles the HTML structure of a specific source website.
 import re
 import unicodedata
 from abc import ABC, abstractmethod
-from urllib.parse import quote, urljoin
+from urllib.parse import quote, urljoin, urlparse
 from bs4 import BeautifulSoup
 from scrapling import Adaptor as Selector
 from scrapling.parser import Adaptors
@@ -135,6 +135,33 @@ class BaseSiteParser(ABC):
         if url.startswith("http"):
             return url
         return urljoin(self.base_url, url)
+
+    BASE_BLOCK_MARKERS = (
+        "just a moment...",
+        "cf-browser-verification",
+        "checking your browser before accessing",
+        "enable javascript and cookies to continue",
+        "attention required! | cloudflare",
+        "ddos protection by cloudflare",
+    )
+
+    def is_blocked(self, raw: str) -> bool:
+        """Detect empty/truncated pages or common Cloudflare/anti-bot interstitials."""
+        if isinstance(raw, bytes):
+            raw = raw.decode("utf-8", errors="ignore")
+        if not raw or len(raw.strip()) < 200:
+            return True
+        low = raw.lower()
+        return any(marker in low for marker in self.BASE_BLOCK_MARKERS)
+
+    def extract_slug(self, url: str) -> str:
+        """Fallback slug extraction from the last non-empty URL path segment."""
+        path = urlparse(url).path.strip("/")
+        if not path:
+            return self.slugify(self.name)
+        last = path.split("/")[-1]
+        last = re.sub(r"\.(html?|php|aspx)$", "", last, flags=re.IGNORECASE)
+        return self.slugify(last) or self.slugify(self.name)
 
 
 # â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•

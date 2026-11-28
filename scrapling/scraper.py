@@ -480,6 +480,8 @@ def fetch_with_rotation_wrapper(session, action_fn, max_rotations: int = 8):
     for rotation in range(max_rotations):
         try:
             return action_fn(session)
+        except (AttributeError, TypeError, NameError, ImportError, SyntaxError):
+            raise
         except Exception as e:
             err_msg = str(e)
             if "HTTP 404" in err_msg or "HTTP 410" in err_msg:

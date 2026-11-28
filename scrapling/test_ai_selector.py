@@ -675,6 +675,67 @@ class AiSelectorTests(unittest.TestCase):
         self.assertEqual(len(ch_data["paragraphs"]), 2)
         self.assertNotIn("rác", "\n".join(ch_data["paragraphs"]))
 
+    def test_all_flagship_parsers_implement_is_blocked_and_extract_slug(self):
+        from parsers import PARSERS
+
+        blocked_html = "<html><title>Just a moment...</title>" + ("x" * 250) + "</html>"
+        valid_html = "<html><body><h1>Truyện hay</h1><p>" + ("Nội dung chương " * 30) + "</p></body></html>"
+
+        for name, parser in PARSERS.items():
+            with self.subTest(parser=name):
+                self.assertTrue(callable(getattr(parser, "is_blocked", None)))
+                self.assertTrue(callable(getattr(parser, "extract_slug", None)))
+                self.assertTrue(parser.is_blocked(""))
+                self.assertTrue(parser.is_blocked(blocked_html))
+                self.assertFalse(parser.is_blocked(valid_html))
+                self.assertEqual(
+                    parser.extract_slug("https://khotruyenchu.fun/truyen/tran-van-truong-sinh/"),
+                    "tran-van-truong-sinh",
+                )
+                if name != "truyendich":
+                    self.assertTrue(parser.is_blocked("<html>short</html>"))
+                    self.assertTrue(parser.is_blocked(blocked_html.encode("utf-8")))
+
+    def test_fetch_with_rotation_wrapper_fails_fast_on_attribute_error(self):
+        import os
+        import subprocess
+        import sys
+
+        scrapling_dir = os.path.dirname(os.path.abspath(__file__))
+        script = (
+            "import sys\n"
+            "sys.argv = ['scraper.py']\n"
+            "import scraper\n"
+            "scraper.USE_FREE_PROXY = True\n"
+            "scraper.PROXY_URL = ''\n"
+            "calls = 0\n"
+            "rotations = 0\n"
+            "class DummySession:\n"
+            "    def rotate_proxy(self, proxy_url):\n"
+            "        global rotations\n"
+            "        rotations += 1\n"
+            "def bad_action(sess):\n"
+            "    global calls\n"
+            "    calls += 1\n"
+            "    raise AttributeError('missing method')\n"
+            "try:\n"
+            "    scraper.fetch_with_rotation_wrapper(DummySession(), bad_action)\n"
+            "except AttributeError:\n"
+            "    assert calls == 1, f'expected 1 call, got {calls}'\n"
+            "    assert rotations == 0, f'expected 0 rotations, got {rotations}'\n"
+            "    print('FAIL_FAST_OK')\n"
+            "else:\n"
+            "    raise AssertionError('Expected AttributeError to propagate')\n"
+        )
+        proc = subprocess.run(
+            [sys.executable, "-c", script],
+            cwd=scrapling_dir,
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        self.assertIn("FAIL_FAST_OK", proc.stdout)
+
 
 if __name__ == "__main__":
     unittest.main()
