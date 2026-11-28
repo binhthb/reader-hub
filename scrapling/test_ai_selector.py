@@ -736,6 +736,28 @@ class AiSelectorTests(unittest.TestCase):
         )
         self.assertIn("FAIL_FAST_OK", proc.stdout)
 
+    def test_assign_linear_chapter_numbers_sparse_existing_and_volume_reset_tail(self):
+        from dynamic_parser import assign_linear_chapter_numbers
+
+        parser = DynamicConfigParser(domain="example.com", base_url="https://example.com", selectors={})
+        chapters = [
+            {"chapter_number": i, "title": f"Ch {i}", "source_url": f"https://example.com/c{i}"}
+            for i in range(1, 13)
+        ] + [
+            {"chapter_number": i, "title": f"Q2 Ch {i}", "source_url": f"https://example.com/q2-{i}"}
+            for i in range(1, 6)
+        ]
+        existing = {
+            1: {"source_url": "https://example.com/c1"},
+            2: {"source_url": "https://example.com/c2"},
+            10: {"source_url": "https://example.com/c10"},
+            11: {"source_url": "https://example.com/c11"},
+        }
+        linear = assign_linear_chapter_numbers(chapters, existing, parser, order_mode="auto")
+        self.assertEqual([c["chapter_number"] for c in linear], list(range(1, 18)))
+        self.assertEqual([c["source_chapter_number"] for c in linear[-5:]], [1, 2, 3, 4, 5])
+        self.assertEqual([c["title"] for c in linear[-5:]], [f"Q2 Ch {i}" for i in range(1, 6)])
+
 
 if __name__ == "__main__":
     unittest.main()

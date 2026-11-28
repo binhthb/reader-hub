@@ -8,6 +8,7 @@ import {
   Plus,
   BookOpen,
   Star,
+  X,
 } from "lucide-react";
 import { EditStoryModal } from "../components/EditStoryModal";
 import { supabase, R2_PUBLIC_DOMAIN } from "../../lib/supabase";
@@ -112,7 +113,7 @@ export function HomeScreen({ onNavigate, isAdmin = false }: HomeScreenProps) {
       }
       return (b.updated_at || "").localeCompare(a.updated_at || "");
     });
-  }, [allStories, searchQuery, statusFilter, sortBy]);
+  }, [allStories, searchQuery, statusFilter, sourceFilter, sortBy]);
 
   const handleConfirmDelete = async () => {
     if (!deletingStory || isDeleting) return;
@@ -159,7 +160,8 @@ export function HomeScreen({ onNavigate, isAdmin = false }: HomeScreenProps) {
               </>
             ) : (
               <button
-                onClick={() => onNavigate("profile")}
+                type="button"
+                onClick={() => onNavigate("auth")}
                 className="px-2.5 py-1 rounded-full bg-white/20 text-white text-xs font-medium"
               >
                 Đăng nhập Admin
@@ -194,7 +196,7 @@ export function HomeScreen({ onNavigate, isAdmin = false }: HomeScreenProps) {
         </div>
 
         {/* Search, Filter & Sort */}
-        <div className="bg-card rounded-2xl p-3.5 shadow-sm border border-border space-y-3">
+        <div className="bg-card rounded-2xl p-3.5 shadow-sm border border-border space-y-2.5">
           <div className="relative">
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
             <input
@@ -202,58 +204,67 @@ export function HomeScreen({ onNavigate, isAdmin = false }: HomeScreenProps) {
               placeholder="Tìm theo tên, tác giả, slug..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full pl-9 pr-3 py-2.5 bg-input-background rounded-xl border border-border/50 focus:border-primary focus:outline-none text-sm"
+              className="w-full pl-9 pr-9 py-2.5 bg-input-background rounded-xl border border-border/50 focus:border-primary focus:outline-none text-sm"
             />
+            {searchQuery && (
+              <button
+                type="button"
+                onClick={() => setSearchQuery("")}
+                aria-label="Xoá tìm kiếm"
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 rounded-full text-muted-foreground hover:text-foreground hover:bg-muted"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
           </div>
 
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex gap-1.5 overflow-x-auto pb-0.5">
-              {([
-                { id: "all", label: "Tất cả" },
-                { id: "ongoing", label: "Đang ra" },
-                { id: "completed", label: "Hoàn thành" },
-                { id: "paused", label: "Tạm dừng" },
-              ] as const).map((tab) => (
-                <button
-                  key={tab.id}
-                  onClick={() => setStatusFilter(tab.id)}
-                  className={`px-2.5 py-1 rounded-full text-xs font-medium whitespace-nowrap transition-colors ${
-                    statusFilter === tab.id
-                      ? "bg-primary text-white"
-                      : "bg-muted text-muted-foreground"
-                  }`}
-                >
-                  {tab.label}
-                </button>
-              ))}
-            </div>
-
-            <div className="flex items-center gap-1.5 shrink-0">
-              {availableSources.length > 0 && (
-                <select
-                  value={sourceFilter}
-                  onChange={(e) => setSourceFilter(e.target.value)}
-                  className="text-xs px-2 py-1 rounded-lg border border-border bg-background max-w-[115px]"
-                >
-                  <option value="all">Mọi nguồn</option>
-                  {availableSources.map((src) => (
-                    <option key={src} value={src}>
-                      {formatSourceName(src) || src}
-                    </option>
-                  ))}
-                </select>
-              )}
-              <select
-                value={sortBy}
-                onChange={(e) => setSortBy(e.target.value as SortBy)}
-                className="text-xs px-2 py-1 rounded-lg border border-border bg-background"
+          <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+            {([
+              { id: "all", label: "Tất cả" },
+              { id: "ongoing", label: "Đang ra" },
+              { id: "completed", label: "Hoàn thành" },
+              { id: "paused", label: "Tạm dừng" },
+            ] as const).map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setStatusFilter(tab.id)}
+                className={`px-3 py-1 rounded-full text-xs font-medium whitespace-nowrap shrink-0 transition-colors ${
+                  statusFilter === tab.id
+                    ? "bg-primary text-white"
+                    : "bg-muted text-muted-foreground"
+                }`}
               >
-                <option value="updated">Mới cập nhật</option>
-                <option value="chapters">Nhiều chương</option>
-                <option value="views">Lượt xem</option>
-                <option value="title">Tên A-Z</option>
+                {tab.label}
+              </button>
+            ))}
+          </div>
+
+          <div className={`grid gap-2 ${availableSources.length > 0 ? "grid-cols-2" : "grid-cols-1"}`}>
+            {availableSources.length > 0 && (
+              <select
+                value={sourceFilter}
+                onChange={(e) => setSourceFilter(e.target.value)}
+                className="w-full text-xs px-2.5 py-2 rounded-xl border border-border bg-background"
+              >
+                <option value="all">Mọi nguồn</option>
+                {availableSources.map((src) => (
+                  <option key={src} value={src}>
+                    {formatSourceName(src) || src}
+                  </option>
+                ))}
               </select>
-            </div>
+            )}
+            <select
+              value={sortBy}
+              onChange={(e) => setSortBy(e.target.value as SortBy)}
+              className="w-full text-xs px-2.5 py-2 rounded-xl border border-border bg-background"
+            >
+              <option value="updated">Mới cập nhật</option>
+              <option value="chapters">Nhiều chương</option>
+              <option value="views">Lượt xem</option>
+              <option value="title">Tên A-Z</option>
+            </select>
           </div>
         </div>
 
@@ -277,7 +288,7 @@ export function HomeScreen({ onNavigate, isAdmin = false }: HomeScreenProps) {
 
         {!isLoading && !error && stories.length === 0 && (
           <div className="text-center py-12 text-sm text-muted-foreground">
-            {searchQuery || statusFilter !== "all"
+            {searchQuery || statusFilter !== "all" || sourceFilter !== "all"
               ? "Không tìm thấy truyện phù hợp"
               : "Chưa có truyện nào trong hệ thống"}
           </div>

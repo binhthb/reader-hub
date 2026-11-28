@@ -102,11 +102,11 @@ export function AuthScreen({ onBack, onSuccess }: AuthScreenProps) {
       <div className="flex-1 flex flex-col justify-center max-w-sm mx-auto w-full my-8">
         <div className="text-center mb-8">
           <h2 className="text-3xl font-bold bg-gradient-to-r from-primary to-secondary bg-clip-text text-transparent">
-            {isLogin ? "Chào mừng trở lại" : "Tạo tài khoản"}
+            {isLogin ? "Đăng nhập Admin" : "Tạo tài khoản"}
           </h2>
           <p className="text-muted-foreground mt-2 text-sm">
             {isLogin
-              ? "Đăng nhập để đồng bộ lịch sử đọc và truyện yêu thích"
+              ? "Đăng nhập bằng tài khoản quản trị để quản lý truyện, chương và cào dữ liệu"
               : "Bắt đầu hành trình đọc truyện của bạn ngay hôm nay"}
           </p>
         </div>

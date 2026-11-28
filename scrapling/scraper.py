@@ -1031,15 +1031,27 @@ def run_scraper():
                         print(f"  Could not fetch API page 1: {e}")
 
             # Fetch remaining pages
+            uses_linear_numbering = (
+                parser.name.startswith("dynamic:")
+                or parser.name == "khotruyenchu"
+                or CHAPTER_ORDER != "auto"
+            )
             should_fetch_all = CHAPTER_LIMIT == 0
             seen_keys = {chapter_source_key(ch, parser) for ch in all_chapters}
             page_num = 2
             while page_num <= max_pages:
                 if not should_fetch_all:
-                    target_range = set(range(CHAPTER_START, CHAPTER_START + CHAPTER_LIMIT))
-                    found_nums = {ch["chapter_number"] for ch in all_chapters if ch["chapter_number"] is not None}
-                    if target_range.issubset(found_nums):
-                        break
+                    if uses_linear_numbering:
+                        can_stop_linear = CHAPTER_ORDER == "asc" or (
+                            parser.name == "khotruyenchu" and CHAPTER_ORDER == "auto"
+                        )
+                        if can_stop_linear and len(all_chapters) >= CHAPTER_START + CHAPTER_LIMIT - 1:
+                            break
+                    else:
+                        target_range = set(range(CHAPTER_START, CHAPTER_START + CHAPTER_LIMIT))
+                        found_nums = {ch["chapter_number"] for ch in all_chapters if ch["chapter_number"] is not None}
+                        if target_range.issubset(found_nums):
+                            break
                 
                 print(f"  📑 Fetching chapter list page {page_num}/{max_pages}...")
                 random_delay()
@@ -1106,10 +1118,17 @@ def run_scraper():
                 next_page_count = 1
                 while curr_html:
                     if not should_fetch_all:
-                        target_range = set(range(CHAPTER_START, CHAPTER_START + CHAPTER_LIMIT))
-                        found_nums = {ch["chapter_number"] for ch in all_chapters if ch["chapter_number"] is not None}
-                        if target_range.issubset(found_nums):
-                            break
+                        if uses_linear_numbering:
+                            can_stop_linear = CHAPTER_ORDER == "asc" or (
+                                parser.name == "khotruyenchu" and CHAPTER_ORDER == "auto"
+                            )
+                            if can_stop_linear and len(all_chapters) >= CHAPTER_START + CHAPTER_LIMIT - 1:
+                                break
+                        else:
+                            target_range = set(range(CHAPTER_START, CHAPTER_START + CHAPTER_LIMIT))
+                            found_nums = {ch["chapter_number"] for ch in all_chapters if ch["chapter_number"] is not None}
+                            if target_range.issubset(found_nums):
+                                break
                     next_url = parser.parse_next_page_url(curr_html, curr_url)
                     if not next_url or next_url.rstrip("/") in visited_page_urls:
                         break
@@ -1145,7 +1164,7 @@ def run_scraper():
             existing_index = get_story_chapters_index(story_id) if story_id else {}
             print(f"  Found {len(existing_index)} chapters in Supabase index.")
 
-            if parser.name.startswith("dynamic:") or CHAPTER_ORDER != "auto":
+            if uses_linear_numbering:
                 all_chapters = assign_linear_chapter_numbers(
                     all_chapters,
                     existing_index,
@@ -1156,7 +1175,12 @@ def run_scraper():
             # Update story total chapters count
             if story_id and all_chapters:
                 try:
-                    update_story_total_chapters(story_id, len(all_chapters))
+                    total_count = (
+                        len(all_chapters)
+                        if should_fetch_all
+                        else max(len(all_chapters), story.get("total_chapters") or 0)
+                    )
+                    update_story_total_chapters(story_id, total_count)
                 except Exception as e:
                     print(f"  ⚠️ Failed to update story total chapters: {e}")
 

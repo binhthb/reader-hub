@@ -403,9 +403,12 @@ def assign_linear_chapter_numbers(
     if mode == "desc":
         deduped.reverse()
     elif mode == "auto" and len(deduped) >= 2:
-        first_num = deduped[0].get("chapter_number")
-        last_num = deduped[-1].get("chapter_number")
-        if isinstance(first_num, int) and isinstance(last_num, int) and (first_num - last_num) >= 3:
+        head_nums = [
+            c.get("chapter_number")
+            for c in deduped[:min(10, len(deduped))]
+            if isinstance(c.get("chapter_number"), int)
+        ]
+        if len(head_nums) >= 2 and (head_nums[0] - head_nums[-1]) >= 3:
             deduped.reverse()
 
     existing_by_url: dict[str, int] = {}
@@ -414,19 +417,22 @@ def assign_linear_chapter_numbers(
         if canon:
             existing_by_url[canon] = num
 
-    next_num = max(existing_index.keys(), default=0) + 1
+    reserved_nums: set[int] = set((existing_index or {}).keys())
     used_nums: set[int] = set()
+    next_fallback = max(reserved_nums, default=0) + 1
 
-    for ch in deduped:
+    for pos, ch in enumerate(deduped, start=1):
         ch["source_chapter_number"] = ch.get("chapter_number")
         canon = canonical_chapter_url(ch.get("source_url"))
         if canon and canon in existing_by_url and existing_by_url[canon] not in used_nums:
             assigned = existing_by_url[canon]
+        elif pos not in used_nums and pos not in reserved_nums:
+            assigned = pos
         else:
-            while next_num in used_nums:
-                next_num += 1
-            assigned = next_num
-            next_num += 1
+            while next_fallback in used_nums or next_fallback in reserved_nums:
+                next_fallback += 1
+            assigned = next_fallback
+            next_fallback += 1
         used_nums.add(assigned)
         ch["chapter_number"] = assigned
 

@@ -29,6 +29,26 @@ interface DetailScreenProps {
   isAdmin?: boolean;
 }
 
+const STATUS_LABELS: Record<string, string> = {
+  ongoing: "Đang ra",
+  completed: "Hoàn thành",
+  paused: "Tạm dừng",
+};
+
+function formatChapterTitle(chapter: AdminChapter): string {
+  const trimmed = (chapter.title || "").trim();
+  if (!trimmed) {
+    return `Chương ${chapter.chapter_number}`;
+  }
+  const match = trimmed.match(/^(?:chương|chuong|chapter)\s*(\d+)/i);
+  if (match) {
+    return Number(match[1]) === chapter.chapter_number
+      ? trimmed
+      : `#${chapter.chapter_number} · ${trimmed}`;
+  }
+  return `Chương ${chapter.chapter_number}: ${trimmed}`;
+}
+
 export function DetailScreen({
   book,
   onBack,
@@ -58,8 +78,8 @@ export function DetailScreen({
   const [chapterPage, setChapterPage] = useState(1);
   const CHAPTERS_PER_PAGE = 100;
   const [showRangeDelete, setShowRangeDelete] = useState(false);
-  const [rangeStart, setRangeStart] = useState(1);
-  const [rangeEnd, setRangeEnd] = useState(1);
+  const [rangeStart, setRangeStart] = useState("1");
+  const [rangeEnd, setRangeEnd] = useState("1");
   const [showScrapeOptions, setShowScrapeOptions] = useState(false);
   const [optRescrape, setOptRescrape] = useState(false);
   const [optRediscover, setOptRediscover] = useState(false);
@@ -148,6 +168,12 @@ export function DetailScreen({
       status: "ongoing",
     };
 
+  const maxChapterNumber = useMemo(
+    () => chapters.reduce((max, c) => Math.max(max, c.chapter_number || 0), 0),
+    [chapters],
+  );
+  const nextChapterNumber = maxChapterNumber + 1;
+
   const filteredChapters = useMemo(() => {
     const q = chapterQuery.trim().toLowerCase();
     const list = q
@@ -192,14 +218,18 @@ export function DetailScreen({
       if (data && data.success && data.latest) {
         setLatestChapterInfo(data.latest);
         setShowScrapeConfirm(true);
-        const currentTotal = chapters.length;
-        if (data.latest.chapter_number > currentTotal) {
+        const latestNum = Number(data.latest.chapter_number) || 0;
+        const countNote =
+          chapters.length !== maxChapterNumber
+            ? `, đã lưu ${chapters.length} chương`
+            : "";
+        if (latestNum > maxChapterNumber) {
           setUpdateMessage(
-            `Phát hiện chương mới! Nguồn có ${data.latest.chapter_number} chương (Hiện tại có ${currentTotal} chương).`,
+            `Phát hiện chương mới! Nguồn có ${latestNum} chương (Hiện tại cao nhất: ${maxChapterNumber}${countNote}).`,
           );
         } else {
           setUpdateMessage(
-            `Truyện đã cập nhật đầy đủ (Nguồn có ${data.latest.chapter_number} chương, hiện tại có ${currentTotal} chương).`,
+            `Truyện đã cập nhật đầy đủ (Nguồn có ${latestNum} chương, hiện tại cao nhất: ${maxChapterNumber}${countNote}).`,
           );
         }
       } else {
@@ -293,8 +323,10 @@ export function DetailScreen({
       }
 
       if (deleteTarget.type === "range" && bookData.id) {
-        const lo = Math.min(rangeStart, rangeEnd);
-        const hi = Math.max(rangeStart, rangeEnd);
+        const startNum = Math.max(1, parseInt(rangeStart, 10) || 1);
+        const endNum = Math.max(1, parseInt(rangeEnd, 10) || 1);
+        const lo = Math.min(startNum, endNum);
+        const hi = Math.max(startNum, endNum);
         setDeleteProgress(`Đang xoá khoảng chương ${lo} → ${hi}...`);
         const res = await deleteChaptersBulk({
           story_id: bookData.id,
@@ -383,10 +415,10 @@ export function DetailScreen({
             <p className="text-xs text-muted-foreground mb-2">
               {bookData.author || "Chưa rõ tác giả"}
             </p>
-            <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground mb-2">
-              <span>{bookData.total_chapters || chapters.length} chương</span>
+            <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground mb-1.5">
+              <span>{chapters.length > 0 ? chapters.length : bookData.total_chapters || 0} chương</span>
               <span>•</span>
-              <span className="capitalize">{bookData.status || "ongoing"}</span>
+              <span>{STATUS_LABELS[bookData.status || "ongoing"] || bookData.status || "Đang ra"}</span>
               {formatSourceName(bookData.source_name) && (
                 <>
                   <span>•</span>
@@ -395,15 +427,12 @@ export function DetailScreen({
                   </span>
                 </>
               )}
-              {bookData.slug && (
-                <>
-                  <span>•</span>
-                  <span className="font-mono text-[11px] truncate max-w-[140px]">
-                    {bookData.slug}
-                  </span>
-                </>
-              )}
             </div>
+            {bookData.slug && (
+              <div className="font-mono text-[11px] text-muted-foreground truncate mb-2">
+                {bookData.slug}
+              </div>
+            )}
             {bookData.genres && bookData.genres.length > 0 && (
               <div className="flex gap-1.5 flex-wrap">
                 {bookData.genres.slice(0, 3).map((genre: string, idx: number) => (
@@ -424,14 +453,14 @@ export function DetailScreen({
           <div className="space-y-2.5">
             <div className="flex gap-2 flex-wrap">
               <button
-                onClick={() => void handleStartScrape(chapters.length + 1)}
+                onClick={() => void handleStartScrape(nextChapterNumber)}
                 disabled={isUpdating}
                 className="px-4 py-2.5 bg-primary text-white rounded-xl text-xs font-medium hover:opacity-90 transition-opacity disabled:opacity-50 inline-flex items-center gap-1.5"
               >
                 <RefreshCw
                   className={`w-4 h-4 ${isUpdating ? "animate-spin" : ""}`}
                 />
-                Cào tiếp từ chương {chapters.length + 1}
+                Cào tiếp từ chương {nextChapterNumber}
               </button>
 
               <button
@@ -461,18 +490,18 @@ export function DetailScreen({
 
               {showScrapeConfirm && (
                 <button
-                  onClick={() => void handleStartScrape(1)}
+                  onClick={() => void handleStartScrape(nextChapterNumber)}
                   disabled={
                     isUpdating ||
                     (latestChapterInfo
-                      ? latestChapterInfo.chapter_number <= chapters.length
+                      ? latestChapterInfo.chapter_number <= maxChapterNumber
                       : true)
                   }
                   className="px-4 py-2.5 bg-red-600 text-white rounded-xl text-xs font-medium hover:bg-red-700 transition-colors disabled:bg-muted disabled:text-muted-foreground disabled:opacity-50"
                 >
                   {isUpdating && showScrapeConfirm
                     ? "Đang gửi..."
-                    : "Cào toàn bộ mới"}
+                    : `Cào chương mới (từ ${nextChapterNumber})`}
                 </button>
               )}
             </div>
@@ -561,11 +590,11 @@ export function DetailScreen({
 
         {/* Chapter Manager */}
         <section className="space-y-3">
-          <div className="flex items-center justify-between">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <button
               type="button"
               onClick={() => setExpandedChapters(!expandedChapters)}
-              className="flex items-center gap-2 text-sm font-medium"
+              className="flex items-center gap-1.5 text-sm font-medium whitespace-nowrap"
             >
               <span>Danh sách chương ({chapters.length})</span>
               {expandedChapters ? (
@@ -575,12 +604,12 @@ export function DetailScreen({
               )}
             </button>
 
-            <div className="flex items-center gap-1.5">
+            <div className="flex flex-wrap items-center gap-1.5">
               {chapters.length > 0 && (
                 <button
                   type="button"
                   onClick={() => setIsDescending(!isDescending)}
-                  className="text-xs px-2.5 py-1 border border-border rounded-lg hover:bg-muted text-muted-foreground"
+                  className="text-xs px-2.5 py-1 border border-border rounded-lg hover:bg-muted text-muted-foreground whitespace-nowrap"
                 >
                   {isDescending ? "Mới nhất" : "Cũ nhất"}
                 </button>
@@ -591,10 +620,10 @@ export function DetailScreen({
                     type="button"
                     onClick={() => {
                       setShowRangeDelete((v) => !v);
-                      setRangeStart(1);
-                      setRangeEnd(chapters[chapters.length - 1]?.chapter_number || 1);
+                      setRangeStart("1");
+                      setRangeEnd(String(maxChapterNumber || 1));
                     }}
-                    className={`text-xs px-2.5 py-1 border rounded-lg ${
+                    className={`text-xs px-2.5 py-1 border rounded-lg whitespace-nowrap ${
                       showRangeDelete
                         ? "border-red-500 bg-red-500/10 text-red-500"
                         : "border-border text-muted-foreground hover:bg-muted"
@@ -608,7 +637,7 @@ export function DetailScreen({
                       setSelectMode((v) => !v);
                       setSelectedIds(new Set());
                     }}
-                    className={`text-xs px-2.5 py-1 border rounded-lg ${
+                    className={`text-xs px-2.5 py-1 border rounded-lg whitespace-nowrap ${
                       selectMode
                         ? "border-primary bg-primary/10 text-primary"
                         : "border-border text-muted-foreground hover:bg-muted"
@@ -644,26 +673,36 @@ export function DetailScreen({
                   <div className="flex items-center gap-2">
                     <input
                       type="number"
+                      inputMode="numeric"
                       min={1}
                       value={rangeStart}
-                      onChange={(e) => setRangeStart(Math.max(1, Number(e.target.value) || 1))}
+                      onChange={(e) => setRangeStart(e.target.value.replace(/[^\d]/g, ""))}
+                      onBlur={() => {
+                        if (!rangeStart.trim()) setRangeStart("1");
+                      }}
                       placeholder="Từ"
                       className="w-24 px-2.5 py-1.5 rounded-lg border border-border bg-background text-xs"
                     />
                     <span className="text-xs text-muted-foreground">→</span>
                     <input
                       type="number"
+                      inputMode="numeric"
                       min={1}
                       value={rangeEnd}
-                      onChange={(e) => setRangeEnd(Math.max(1, Number(e.target.value) || 1))}
+                      onChange={(e) => setRangeEnd(e.target.value.replace(/[^\d]/g, ""))}
+                      onBlur={() => {
+                        if (!rangeEnd.trim()) setRangeEnd("1");
+                      }}
                       placeholder="Đến"
                       className="w-24 px-2.5 py-1.5 rounded-lg border border-border bg-background text-xs"
                     />
                     <button
                       type="button"
                       onClick={() => {
-                        const lo = Math.min(rangeStart, rangeEnd);
-                        const hi = Math.max(rangeStart, rangeEnd);
+                        const startNum = Math.max(1, parseInt(rangeStart, 10) || 1);
+                        const endNum = Math.max(1, parseInt(rangeEnd, 10) || 1);
+                        const lo = Math.min(startNum, endNum);
+                        const hi = Math.max(startNum, endNum);
                         setDeleteTarget({
                           type: "range",
                           name: `tất cả chương từ ${lo} đến ${hi}`,
@@ -766,8 +805,7 @@ export function DetailScreen({
                         )}
                         <div className="flex-1 min-w-0">
                           <h4 className="text-xs font-medium truncate">
-                            Chương {chapter.chapter_number}:{" "}
-                            {chapter.title || `Chương ${chapter.chapter_number}`}
+                            {formatChapterTitle(chapter)}
                           </h4>
                           <p className="text-[11px] text-muted-foreground mt-0.5">
                             {chapter.word_count || 0} từ ·{" "}

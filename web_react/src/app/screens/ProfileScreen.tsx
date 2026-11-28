@@ -22,14 +22,18 @@ export function ProfileScreen({
   const [copied, setCopied] = useState(false);
   const [sources, setSources] = useState<ScrapeSourceRow[]>([]);
   const [loadingSources, setLoadingSources] = useState(false);
+  const [confirmDomain, setConfirmDomain] = useState<string | null>(null);
+  const [sourceError, setSourceError] = useState<string | null>(null);
 
   const loadSources = async () => {
     if (!isAdmin) return;
     setLoadingSources(true);
+    setSourceError(null);
     try {
       setSources(await listScrapeSources());
-    } catch (err) {
+    } catch (err: any) {
       console.error("Failed to load scrape_sources:", err);
+      setSourceError(err?.message || "Không thể tải danh sách AI Selectors.");
     } finally {
       setLoadingSources(false);
     }
@@ -40,11 +44,14 @@ export function ProfileScreen({
   }, [isAdmin]);
 
   const handleRemoveSource = async (domain: string) => {
+    setSourceError(null);
     try {
       await deleteScrapeSource(domain);
       setSources((prev) => prev.filter((s) => s.domain !== domain));
-    } catch (err) {
+      setConfirmDomain(null);
+    } catch (err: any) {
       console.error("Failed to delete scrape source:", err);
+      setSourceError(err?.message || "Không thể xoá cache selector.");
     }
   };
 
@@ -54,11 +61,15 @@ export function ProfileScreen({
     "Quản trị viên";
   const userEmail = user?.email || "Chưa đăng nhập";
 
-  const copyUserId = () => {
+  const copyUserId = async () => {
     if (!user?.id) return;
-    navigator.clipboard?.writeText(user.id);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
+    try {
+      await navigator.clipboard?.writeText(user.id);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch (err) {
+      console.error("Failed to copy user ID:", err);
+    }
   };
 
   return (
@@ -196,6 +207,11 @@ export function ProfileScreen({
                 Làm mới
               </button>
             </div>
+            {sourceError && (
+              <div className="mb-2 px-3 py-2 rounded-xl bg-red-500/10 border border-red-500/20 text-xs text-red-500">
+                {sourceError}
+              </div>
+            )}
             <div className="bg-card rounded-xl border border-border divide-y divide-border overflow-hidden">
               {sources.length === 0 ? (
                 <div className="p-4 text-xs text-muted-foreground text-center">
@@ -210,14 +226,33 @@ export function ProfileScreen({
                         {src.model_name || "AI"} · {src.is_verified ? "Đã kiểm chứng" : "Chưa kiểm chứng"}
                       </div>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => void handleRemoveSource(src.domain)}
-                      className="p-1.5 rounded-lg text-red-500 hover:bg-red-500/10 shrink-0"
-                      title="Xoá cache để AI dò lại ở lần cào tới"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
+                    {confirmDomain === src.domain ? (
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => void handleRemoveSource(src.domain)}
+                          className="px-2.5 py-1 rounded-lg bg-red-500 text-white text-xs font-medium"
+                        >
+                          Xoá
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDomain(null)}
+                          className="px-2.5 py-1 rounded-lg bg-muted text-foreground text-xs font-medium"
+                        >
+                          Huỷ
+                        </button>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDomain(src.domain)}
+                        className="p-1.5 rounded-lg text-red-500 hover:bg-red-500/10 shrink-0"
+                        title="Xoá cache để AI dò lại ở lần cào tới"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    )}
                   </div>
                 ))
               )}

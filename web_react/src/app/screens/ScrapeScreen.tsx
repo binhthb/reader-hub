@@ -1,4 +1,4 @@
-﻿import { useState, useEffect } from "react";
+﻿import { useState, useEffect, useRef } from "react";
 import {
   Search,
   BookOpen,
@@ -17,8 +17,12 @@ import {
   RefreshCw,
   Link2,
 } from "lucide-react";
-import { supabase } from "../../lib/supabase";
-import { triggerScrape as triggerScrapeApi, type ChapterOrderMode } from "../../lib/admin";
+import { supabase, R2_PUBLIC_DOMAIN } from "../../lib/supabase";
+import {
+  formatSourceName,
+  triggerScrape as triggerScrapeApi,
+  type ChapterOrderMode,
+} from "../../lib/admin";
 
 interface SearchResult {
   id: string;
@@ -60,7 +64,9 @@ interface ScrapeScreenProps {
 }
 
 const getParserName = (job: ScrapeJob) => {
-  if (job.parser && job.parser.trim() !== '') return job.parser;
+  if (job.parser && job.parser.trim() !== '') {
+    return formatSourceName(job.parser) || job.parser;
+  }
   try {
     const urlObj = new URL(job.url);
     return urlObj.hostname.replace('www.', '');
@@ -85,8 +91,12 @@ const renderJobProgressText = (job: ScrapeJob) => {
     return <span className="text-xs text-muted-foreground">Chưa cào chương nào</span>;
   }
   
-  const endCh = startCh + scrapedCount - 1;
-  const maxCh = totalCh || job.chapter_end || 0;
+  const rawEnd = startCh + scrapedCount - 1;
+  const endCh =
+    job.chapter_end && job.chapter_end >= startCh
+      ? Math.min(job.chapter_end, rawEnd)
+      : rawEnd;
+  const maxCh = Math.max(totalCh, job.chapter_end || 0, endCh);
   
   return (
     <div className="text-xs space-y-1 mt-1">
@@ -103,12 +113,14 @@ export function ScrapeScreen({ onNavigate }: ScrapeScreenProps) {
   const [searchResults, setSearchResults] = useState<SearchResult[]>([]);
   const [activeJob, setActiveJob] = useState<ScrapeJob | null>(null);
   const [jobHistory, setJobHistory] = useState<ScrapeJob[]>([]);
-  const [error, setError] = useState("");
+  const [directError, setDirectError] = useState("");
+  const [searchError, setSearchError] = useState("");
+  const activeChannelRef = useRef<any>(null);
   const [activeSources, setActiveSources] = useState<Set<string>>(new Set());
   const [availableSources, setAvailableSources] = useState<string[]>([]);
   const [directUrl, setDirectUrl] = useState("");
-  const [chapterStart, setChapterStart] = useState(1);
-  const [chapterLimit, setChapterLimit] = useState(0);
+  const [chapterStart, setChapterStart] = useState("1");
+  const [chapterLimit, setChapterLimit] = useState("0");
   const [chapterOrder, setChapterOrder] = useState<ChapterOrderMode>("auto");
   const [forceRescrape, setForceRescrape] = useState(false);
   const [forceRediscover, setForceRediscover] = useState(false);
@@ -203,16 +215,22 @@ export function ScrapeScreen({ onNavigate }: ScrapeScreenProps) {
 
   useEffect(() => {
     void loadJobHistory();
+    return () => {
+      if (activeChannelRef.current) {
+        void activeChannelRef.current.unsubscribe();
+        activeChannelRef.current = null;
+      }
+    };
   }, []);
 
   const handleSearch = async () => {
     if (!searchQuery.trim()) {
-      setError("Vui lòng nhập tên truyện");
+      setSearchError("Vui lòng nhập tên truyện");
       return;
     }
 
     setIsSearching(true);
-    setError("");
+    setSearchError("");
     setSearchResults([]);
 
     try {
@@ -222,7 +240,7 @@ export function ScrapeScreen({ onNavigate }: ScrapeScreenProps) {
 
       if (error) {
         console.error('Search error:', error);
-        setError("Lỗi khi tìm kiếm. Vui lòng thử lại.");
+        setSearchError(error.message || "Lỗi khi tìm kiếm. Vui lòng thử lại.");
         setIsSearching(false);
         return;
       }
@@ -269,14 +287,14 @@ export function ScrapeScreen({ onNavigate }: ScrapeScreenProps) {
         setSearchResults(cleanedResults);
         
         if (cleanedResults.length === 0) {
-          setError("Không tìm thấy kết quả phù hợp. Thử từ khóa khác.");
+          setSearchError("Không tìm thấy kết quả phù hợp. Thử từ khóa khác.");
         }
       } else {
-        setError("Không tìm thấy kết quả phù hợp. Thử từ khóa khác.");
+        setSearchError("Không tìm thấy kết quả phù hợp. Thử từ khóa khác.");
       }
-    } catch (err) {
+    } catch (err: any) {
       console.error('Search exception:', err);
-      setError("Lỗi khi tìm kiếm. Vui lòng thử lại.");
+      setSearchError(err?.message || "Lỗi khi tìm kiếm. Vui lòng thử lại.");
     } finally {
       setIsSearching(false);
     }
@@ -291,14 +309,17 @@ export function ScrapeScreen({ onNavigate }: ScrapeScreenProps) {
       force_rescrape?: boolean;
       force_browser?: boolean;
       chapter_order?: ChapterOrderMode;
+      source?: "direct" | "search";
     },
   ) => {
     const cleanUrl = targetUrl.trim();
+    const setTargetError = opts?.source === "search" ? setSearchError : setDirectError;
     if (!cleanUrl) {
-      setError("Vui lòng nhập URL truyện hợp lệ.");
+      setTargetError("Vui lòng nhập URL truyện hợp lệ.");
       return;
     }
-    setError("");
+    setDirectError("");
+    setSearchError("");
 
     const startCh = Math.max(1, Number(opts?.chapter_start) || 1);
     const limitCh = Math.max(0, Number(opts?.chapter_limit) || 0);
@@ -330,6 +351,11 @@ export function ScrapeScreen({ onNavigate }: ScrapeScreenProps) {
 
         setActiveJob(initialJob);
         void loadJobHistory();
+
+        if (activeChannelRef.current) {
+          void activeChannelRef.current.unsubscribe();
+          activeChannelRef.current = null;
+        }
 
         const channel = supabase
           .channel(`job:${jobId}`)
@@ -381,34 +407,44 @@ export function ScrapeScreen({ onNavigate }: ScrapeScreenProps) {
 
               if (mappedStatus === 'completed' || mappedStatus === 'failed' || mappedStatus === 'canceled') {
                 setJobHistory(prev => [job, ...prev.filter(j => j.id !== job.id)]);
-                channel.unsubscribe();
+                void loadJobHistory();
+                void channel.unsubscribe();
+                if (activeChannelRef.current === channel) {
+                  activeChannelRef.current = null;
+                }
               }
             }
           )
           .subscribe();
+        activeChannelRef.current = channel;
       } else {
-        setError("Không thể khởi tạo scraper. Vui lòng thử lại.");
+        setTargetError("Không thể khởi tạo scraper. Vui lòng thử lại.");
       }
-    } catch (err) {
+    } catch (err: any) {
       console.error('Scrape exception:', err);
-      setError("Lỗi khi khởi tạo scraper. Vui lòng thử lại.");
+      setTargetError(err?.message || "Lỗi khi khởi tạo scraper. Vui lòng thử lại.");
     }
   };
 
   const handleDirectScrape = async () => {
     if (!directUrl.trim()) {
-      setError("Vui lòng nhập URL truyện cần cào.");
+      setDirectError("Vui lòng nhập URL truyện cần cào.");
       return;
     }
+    const parsedStart = Math.max(1, parseInt(chapterStart, 10) || 1);
+    const parsedLimit = Math.max(0, parseInt(chapterLimit, 10) || 0);
+    setChapterStart(String(parsedStart));
+    setChapterLimit(String(parsedLimit));
     setIsTriggeringDirect(true);
     try {
       await triggerScrape(directUrl, {
-        chapter_start: chapterStart,
-        chapter_limit: chapterLimit,
+        chapter_start: parsedStart,
+        chapter_limit: parsedLimit,
         force_rediscover: forceRediscover,
         force_rescrape: forceRescrape,
         force_browser: forceBrowser,
         chapter_order: chapterOrder,
+        source: "direct",
       });
     } finally {
       setIsTriggeringDirect(false);
@@ -422,6 +458,7 @@ export function ScrapeScreen({ onNavigate }: ScrapeScreenProps) {
       chapter_start: 1,
       chapter_limit: 0,
       force_rediscover: false,
+      source: "search",
     });
   };
 
@@ -486,6 +523,16 @@ export function ScrapeScreen({ onNavigate }: ScrapeScreenProps) {
     )}`;
   };
 
+  const resolveCoverUrl = (coverUrl: string | null | undefined, title: string, index: number) => {
+    if (!coverUrl) return getUniqueCover(title, index);
+    if (coverUrl.startsWith("http") || coverUrl.startsWith("data:")) return coverUrl;
+    return R2_PUBLIC_DOMAIN ? `https://${R2_PUBLIC_DOMAIN}/${coverUrl}` : coverUrl;
+  };
+
+  const isJobInFlight = Boolean(
+    activeJob?.status && !["completed", "failed", "canceled"].includes(activeJob.status),
+  );
+
   const filteredResults = searchResults.filter(r => activeSources.has(r.source));
 
   return (
@@ -512,21 +559,25 @@ export function ScrapeScreen({ onNavigate }: ScrapeScreenProps) {
             value={directUrl}
             onChange={(e) => {
               setDirectUrl(e.target.value);
-              setError("");
+              setDirectError("");
             }}
             placeholder="https://www.lore5.com/book/... hoặc bất kỳ trang truyện nào"
             className="w-full px-3.5 py-2.5 bg-input-background rounded-xl border border-border/50 focus:border-primary focus:outline-none text-sm"
           />
-          <div className="grid grid-cols-3 gap-2">
+          <div className="grid grid-cols-2 gap-2">
             <div>
               <label className="text-[11px] text-muted-foreground block mb-1">
                 Chương bắt đầu
               </label>
               <input
                 type="number"
+                inputMode="numeric"
                 min={1}
                 value={chapterStart}
-                onChange={(e) => setChapterStart(Math.max(1, Number(e.target.value) || 1))}
+                onChange={(e) => setChapterStart(e.target.value.replace(/[^\d]/g, ""))}
+                onBlur={() => {
+                  if (!chapterStart.trim()) setChapterStart("1");
+                }}
                 className="w-full px-3 py-2 bg-input-background rounded-xl border border-border/50 text-sm"
               />
             </div>
@@ -536,26 +587,30 @@ export function ScrapeScreen({ onNavigate }: ScrapeScreenProps) {
               </label>
               <input
                 type="number"
+                inputMode="numeric"
                 min={0}
                 value={chapterLimit}
-                onChange={(e) => setChapterLimit(Math.max(0, Number(e.target.value) || 0))}
+                onChange={(e) => setChapterLimit(e.target.value.replace(/[^\d]/g, ""))}
+                onBlur={() => {
+                  if (!chapterLimit.trim()) setChapterLimit("0");
+                }}
                 className="w-full px-3 py-2 bg-input-background rounded-xl border border-border/50 text-sm"
               />
             </div>
-            <div>
-              <label className="text-[11px] text-muted-foreground block mb-1">
-                Thứ tự mục lục
-              </label>
-              <select
-                value={chapterOrder}
-                onChange={(e) => setChapterOrder(e.target.value as ChapterOrderMode)}
-                className="w-full px-2.5 py-2 bg-input-background rounded-xl border border-border/50 text-sm"
-              >
-                <option value="auto">Tự động</option>
-                <option value="asc">Cũ → Mới</option>
-                <option value="desc">Mới → Cũ (đảo)</option>
-              </select>
-            </div>
+          </div>
+          <div>
+            <label className="text-[11px] text-muted-foreground block mb-1">
+              Thứ tự mục lục
+            </label>
+            <select
+              value={chapterOrder}
+              onChange={(e) => setChapterOrder(e.target.value as ChapterOrderMode)}
+              className="w-full px-3 py-2 bg-input-background rounded-xl border border-border/50 text-sm"
+            >
+              <option value="auto">Tự động</option>
+              <option value="asc">Cũ → Mới</option>
+              <option value="desc">Mới → Cũ (đảo)</option>
+            </select>
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-0.5">
             <label className="flex items-center gap-2 text-xs text-muted-foreground cursor-pointer select-none">
@@ -586,6 +641,12 @@ export function ScrapeScreen({ onNavigate }: ScrapeScreenProps) {
               Ép Playwright
             </label>
           </div>
+          {directError && (
+            <div className="flex items-center gap-2 text-xs text-red-500 bg-red-500/10 border border-red-500/20 rounded-xl px-3 py-2">
+              <AlertCircle className="w-4 h-4 shrink-0" />
+              <span>{directError}</span>
+            </div>
+          )}
           <button
             type="button"
             onClick={handleDirectScrape}
@@ -619,19 +680,19 @@ export function ScrapeScreen({ onNavigate }: ScrapeScreenProps) {
                 value={searchQuery}
                 onChange={(e) => {
                   setSearchQuery(e.target.value);
-                  setError("");
+                  setSearchError("");
                 }}
                 onKeyDown={(e) => {
                   if (e.key === "Enter") handleSearch();
                 }}
                 placeholder="Nhập tên truyện, ví dụ: Kiếm Thần..."
                 className="w-full pl-10 pr-4 py-3 bg-input-background rounded-xl border border-border/50 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20 transition-all"
-                disabled={activeJob?.status && activeJob.status !== "completed" && activeJob.status !== "failed"}
+                disabled={isJobInFlight}
               />
             </div>
             <button
               onClick={handleSearch}
-              disabled={isSearching || (activeJob?.status && activeJob.status !== "completed" && activeJob.status !== "failed")}
+              disabled={isSearching || isJobInFlight}
               className="px-6 py-3 bg-primary text-white rounded-xl font-medium hover:opacity-90 transition-opacity disabled:opacity-50 flex items-center gap-2"
             >
               {isSearching ? (
@@ -647,10 +708,10 @@ export function ScrapeScreen({ onNavigate }: ScrapeScreenProps) {
               )}
             </button>
           </div>
-          {error && (
+          {searchError && (
             <div className="mt-3 flex items-center gap-2 text-sm text-red-500">
-              <AlertCircle className="w-4 h-4" />
-              {error}
+              <AlertCircle className="w-4 h-4 shrink-0" />
+              <span>{searchError}</span>
             </div>
           )}
         </div>
@@ -804,7 +865,7 @@ export function ScrapeScreen({ onNavigate }: ScrapeScreenProps) {
                 <div className="flex items-center gap-3">
                   <div className="w-16 aspect-[2/3] rounded-lg overflow-hidden flex-shrink-0">
                     <img
-                      src={activeJob.metadata.cover_r2_url}
+                      src={resolveCoverUrl(activeJob.metadata.cover_r2_url, activeJob.metadata.title, 0)}
                       alt={activeJob.metadata.title}
                       className="w-full h-full object-cover"
                     />
@@ -870,7 +931,8 @@ export function ScrapeScreen({ onNavigate }: ScrapeScreenProps) {
                 <button
                   onClick={() => {
                     setActiveJob(null);
-                    setError("");
+                    setDirectError("");
+                    setSearchError("");
                   }}
                   className={`w-full px-4 py-3 text-white rounded-xl font-medium hover:opacity-90 transition-opacity flex items-center justify-center gap-2 ${
                     activeJob.status === "canceled" ? "bg-orange-600" : "bg-red-600"
@@ -902,7 +964,7 @@ export function ScrapeScreen({ onNavigate }: ScrapeScreenProps) {
               </button>
             </div>
             <div className="space-y-3">
-              {jobHistory.map((job) => (
+              {jobHistory.map((job, idx) => (
                 <div
                   key={job.id}
                   className="bg-card rounded-xl border border-border/50 p-4"
@@ -924,7 +986,7 @@ export function ScrapeScreen({ onNavigate }: ScrapeScreenProps) {
                     <div className="flex items-center gap-3 mt-3 p-2 bg-muted/50 rounded-lg">
                       <div className="w-12 aspect-[2/3] rounded overflow-hidden flex-shrink-0">
                         <img
-                          src={job.metadata.cover_r2_url}
+                          src={resolveCoverUrl(job.metadata.cover_r2_url, job.metadata.title, idx)}
                           alt={job.metadata.title}
                           className="w-full h-full object-cover"
                         />
